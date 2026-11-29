@@ -3,6 +3,7 @@ import datetime
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db.models import Count
 from django.shortcuts import render, redirect
 
 from laporan.analisis import kelompokkan
@@ -50,7 +51,16 @@ def logout_view(request):
 
 @role_required('personel')
 def halaman_personel(request):
-    daftar_laporan = request.user.laporan.all()
+    # Riwayat laporan milik personel yang login, beserta jumlah feedback SPV.
+    daftar_laporan = list(
+        request.user.laporan
+        .prefetch_related('kegiatan')
+        .annotate(jumlah_feedback=Count('feedback', distinct=True))
+    )
+    # Rekap jumlah butir per kategori untuk setiap laporan.
+    for laporan in daftar_laporan:
+        kelompok = kelompokkan(laporan)
+        laporan.jumlah = {kategori: len(item) for kategori, item in kelompok.items()}
     return render(
         request,
         'accounts/personel.html',
