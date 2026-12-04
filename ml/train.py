@@ -3,13 +3,15 @@ Pelatihan model klasifikasi butir kegiatan (B14).
 
 Model : TF-IDF (unigram + bigram) + Logistic Regression (scikit-learn)
 Kelas : selesai, pending, kendala, improvement
-Input : CSV UTF-8 dengan kolom minimal: minggu, sumber, butir_kegiatan, label
-        Baris dengan sumber berawalan S (mis. S01) dianggap data sintetis:
+Input : --data  CSV data LATIH (berlabel)
+        --uji   CSV data UJI (berlabel), terpisah dari data latih
+        Kolom minimal: butir_kegiatan, label. Disarankan juga: minggu, sumber.
+        Baris dengan sumber berawalan S (mis. S01) = data sintetis:
         hanya dipakai untuk melatih, tidak pernah dipakai untuk menguji.
 Output: model.joblib  dan  laporan_evaluasi.txt
 
 Cara pakai (dari folder proyek, venv aktif):
-    python ml/train.py --data ml/data/dataset.csv
+    python ml/train.py --data ml/data/latih.csv --uji ml/data/uji.csv
 """
 import argparse
 import re
@@ -21,12 +23,10 @@ import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report, confusion_matrix, f1_score
-from sklearn.model_selection import GroupShuffleSplit, StratifiedKFold
 from sklearn.pipeline import Pipeline
 
 LABELS = ["selesai", "pending", "kendala", "improvement"]
 TARGET_F1 = 0.80
-MIN_ROWS_HOLDOUT = 60  # di bawah ini dipakai cross-validation, bukan split tunggal
 
 
 def bersihkan(teks: str) -> str:
@@ -73,7 +73,7 @@ def baca_data(path: Path) -> pd.DataFrame:
     df.columns = [c.strip().lower() for c in df.columns]
     perlu = {"butir_kegiatan", "label"}
     if not perlu.issubset(df.columns):
-        raise SystemExit(f"Kolom wajib tidak lengkap. Ditemukan: {list(df.columns)}")
+        raise SystemExit(f"Kolom wajib tidak lengkap di {path}. Ditemukan: {list(df.columns)}")
     for kolom in ("minggu", "sumber"):
         if kolom not in df.columns:
             df[kolom] = "NA"
@@ -83,7 +83,7 @@ def baca_data(path: Path) -> pd.DataFrame:
     df = df[df["butir_kegiatan"] != ""]
     tidak_valid = sorted(set(df["label"]) - set(LABELS))
     if tidak_valid:
-        raise SystemExit(f"Label tidak dikenal: {tidak_valid}. Harus salah satu dari {LABELS}")
+        raise SystemExit(f"Label tidak dikenal di {path}: {tidak_valid}. Harus salah satu dari {LABELS}")
     return df.reset_index(drop=True)
 
 
@@ -98,21 +98,15 @@ def matriks(y_true, y_pred) -> str:
     return "\n".join([kepala] + baris)
 
 
-def split_per_kelompok(df: pd.DataFrame, seed_awal: int = 0):
-    """Split 80:20 per kelompok (sumber+minggu) agar kalimat dari laporan yang sama
-    tidak muncul di data latih dan data uji sekaligus (mencegah kebocoran data)."""
-    kelompok = (df["sumber"].astype(str) + "_" + df["minggu"].astype(str)).values
-    for seed in range(seed_awal, seed_awal + 200):
-        gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=seed)
-        tr, te = next(gss.split(df, df["label"], kelompok))
-        if set(df.loc[te, "label"]) == set(LABELS) and set(df.loc[tr, "label"]) == set(LABELS):
-            return tr, te, seed
-    return None
-
-
 def sintetis_mask(df: pd.DataFrame) -> pd.Series:
     """Baris sintetis = kode sumber diawali huruf S (mis. S01). Hanya dipakai untuk melatih."""
     return df["sumber"].astype(str).str.upper().str.startswith("S")
+
+
+def kelompok_set(df: pd.DataFrame) -> set:
+    """Daftar laporan (sumber_minggu) yang ada di sebuah dataset, tanpa nilai 'NA'."""
+    k = (df["sumber"].astype(str) + "_" + df["minggu"].astype(str)).unique()
+    return {x for x in k if x != "NA_NA"}
 
 
 def latih(x, y):
@@ -121,67 +115,73 @@ def latih(x, y):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", required=True, help="path CSV dataset berlabel")
-    ap.add_argument("--out", default="ml/model.joblib")
-    ap.add_argument("--laporan", default="ml/laporan_evaluasi.txt")
+    ap.add_argument("--data", required=True, help="path CSV data latih (berlabel)")
+    ap.add_argument("--uji", required=True, help="path CSV data uji (berlabel), terpisah dari latih")
+    ap.add_argument("--out", default="ml/model.joblib", help="file model yang disimpan")
+    ap.add_argument("--laporan", default="ml/laporan_evaluasi.txt", help="file laporan evaluasi")
     a = ap.parse_args()
 
-    df = baca_data(Path(a.data))
-    sint = sintetis_mask(df)
-    asli = df[~sint].reset_index(drop=True)
-    buatan = df[sint].reset_index(drop=True)
-    n = len(df)
+    latih_df = baca_data(Path(a.data))
+    uji_df = baca_data(Path(a.uji))
 
-    h_asli = asli["label"].value_counts().reindex(LABELS, fill_value=0)
-    h_buat = buatan["label"].value_counts().reindex(LABELS, fill_value=0)
-    keluaran = [f"Jumlah baris: {n} (asli={len(asli)}, sintetis={len(buatan)})",
-                "Jumlah per label (asli + sintetis):"]
-    keluaran += [f"  {l}: {h_asli[l]} + {h_buat[l]}" for l in LABELS]
-    kurang = [l for l in LABELS if h_asli[l] + h_buat[l] < 5]
+    # data sintetis hanya untuk melatih; kalau ada di file uji, dibuang
+    sint_latih = sintetis_mask(latih_df)
+    sint_uji = sintetis_mask(uji_df)
+    buang_uji = int(sint_uji.sum())
+    uji = uji_df[~sint_uji].reset_index(drop=True)
+    if len(uji) == 0:
+        raise SystemExit("Data uji kosong setelah data sintetis dibuang.")
+    lat_asli = latih_df[~sint_latih].reset_index(drop=True)
+    lat_buat = latih_df[sint_latih].reset_index(drop=True)
+
+    # cegah kebocoran: satu laporan (sumber_minggu) tidak boleh ada di latih DAN uji
+    bersama = sorted(kelompok_set(lat_asli) & kelompok_set(uji))
+    if bersama:
+        raise SystemExit("Laporan berikut ada di latih DAN uji (kebocoran data): " + ", ".join(bersama))
+
+    # kalimat persis sama di latih dan uji: hanya peringatan
+    sama = pd.merge(lat_asli[["butir_kegiatan"]].drop_duplicates(),
+                    uji[["butir_kegiatan"]].drop_duplicates(), on="butir_kegiatan")
+
+    h_lat = pd.concat([lat_asli, lat_buat])["label"].value_counts().reindex(LABELS, fill_value=0)
+    h_uji = uji["label"].value_counts().reindex(LABELS, fill_value=0)
+
+    keluaran = [
+        f"Data latih: {len(latih_df)} baris (asli={len(lat_asli)}, sintetis={len(lat_buat)})",
+        f"Data uji   : {len(uji)} baris asli" + (f" (dibuang {buang_uji} baris sintetis)" if buang_uji else ""),
+        "Jumlah per label, latih: " + ", ".join(f"{l}={h_lat[l]}" for l in LABELS),
+        "Jumlah per label, uji  : " + ", ".join(f"{l}={h_uji[l]}" for l in LABELS),
+    ]
+    kurang = [l for l in LABELS if h_lat[l] < 5]
     if kurang:
-        raise SystemExit("Label dengan data < 5 baris: " + ", ".join(kurang) + ". Tambah data dulu.")
-    lemah = [l for l in LABELS if h_asli[l] < 25]
+        raise SystemExit("Label dengan data latih < 5 baris: " + ", ".join(kurang) + ". Tambah data dulu.")
+    kosong_uji = [l for l in LABELS if h_uji[l] == 0]
+    if kosong_uji:
+        keluaran.append("PERINGATAN: data uji tidak punya baris untuk: " + ", ".join(kosong_uji)
+                        + ". F1 kelas ini otomatis 0 dan menurunkan F1 macro.")
+    lemah = [l for l in LABELS if 0 < h_uji[l] < 5]
     if lemah:
-        keluaran.append("PERINGATAN: data ASLI < 25 baris untuk: " + ", ".join(lemah)
-                        + ". Hasil evaluasi kelas ini hanya perkiraan awal.")
-    if h_asli.min() < 2:
-        raise SystemExit("Ada label dengan data asli < 2 baris; evaluasi tidak mungkin dilakukan.")
+        keluaran.append("PERINGATAN: data uji < 5 baris untuk: " + ", ".join(lemah)
+                        + ". Hasil kelas ini belum stabil.")
+    if len(sama):
+        keluaran.append(f"PERINGATAN: {len(sama)} kalimat persis sama muncul di latih dan uji.")
 
-    # ---- evaluasi: HANYA data asli diuji; data sintetis hanya ikut melatih
-    kelompok = (asli["sumber"].astype(str) + "_" + asli["minggu"].astype(str))
-    split = split_per_kelompok(asli) if len(asli) >= MIN_ROWS_HOLDOUT and kelompok.nunique() >= 5 else None
-    if split is not None:
-        tr, te, seed = split
-        x_tr = pd.concat([asli.loc[tr, "butir_kegiatan"], buatan["butir_kegiatan"]])
-        y_tr = pd.concat([asli.loc[tr, "label"], buatan["label"]])
-        model_eval = latih(x_tr, y_tr)
-        y_true = asli.loc[te, "label"].values
-        x_te = asli.loc[te, "butir_kegiatan"]
-        y_pred = model_eval.predict(x_te)
-        y_base = np.array([prediksi_aturan(t) for t in x_te])
-        metode = (f"Metode evaluasi: hold-out per kelompok sumber+minggu, uji HANYA data asli "
-                  f"(latih asli={len(tr)} + sintetis={len(buatan)}, uji asli={len(te)}, seed={seed})")
-    else:
-        k = int(min(5, h_asli.min()))
-        skf = StratifiedKFold(n_splits=k, shuffle=True, random_state=42)
-        y_true_l, y_pred_l, y_base_l = [], [], []
-        for tr, te in skf.split(asli["butir_kegiatan"], asli["label"]):
-            x_tr = pd.concat([asli.loc[tr, "butir_kegiatan"], buatan["butir_kegiatan"]])
-            y_tr = pd.concat([asli.loc[tr, "label"], buatan["label"]])
-            m = latih(x_tr, y_tr)
-            x_te = asli.loc[te, "butir_kegiatan"]
-            y_true_l += list(asli.loc[te, "label"])
-            y_pred_l += list(m.predict(x_te))
-            y_base_l += [prediksi_aturan(t) for t in x_te]
-        y_true, y_pred, y_base = np.array(y_true_l), np.array(y_pred_l), np.array(y_base_l)
-        metode = (f"Metode evaluasi: cross-validation {k}-fold, uji HANYA data asli "
-                  f"(data sintetis={len(buatan)} hanya ikut melatih; hasil bersifat perkiraan awal)")
+    # ---- evaluasi: latih pada data latih, uji pada data uji (asli saja)
+    x_tr = pd.concat([lat_asli["butir_kegiatan"], lat_buat["butir_kegiatan"]])
+    y_tr = pd.concat([lat_asli["label"], lat_buat["label"]])
+    model_eval = latih(x_tr, y_tr)
+
+    x_te = uji["butir_kegiatan"]
+    y_true = uji["label"].values
+    y_pred = model_eval.predict(x_te)
+    y_base = np.array([prediksi_aturan(t) for t in x_te])
 
     dukungan = pd.Series(y_true).value_counts().reindex(LABELS, fill_value=0)
     f1_model = f1_score(y_true, y_pred, labels=LABELS, average="macro", zero_division=0)
     f1_base = f1_score(y_true, y_base, labels=LABELS, average="macro", zero_division=0)
     keluaran += [
-        "", metode,
+        "",
+        "Metode evaluasi: latih pada data latih (asli + sintetis), uji pada data uji (asli saja, file terpisah).",
         "Jumlah data uji per label: " + ", ".join(f"{l}={dukungan[l]}" for l in LABELS), "",
         "== MODEL (TF-IDF + Logistic Regression) ==", laporan_kelas(y_true, y_pred),
         "Confusion matrix:", matriks(y_true, y_pred), "",
@@ -192,12 +192,14 @@ def main():
         f"Target F1 >= {TARGET_F1:.2f}: " + ("TERCAPAI" if f1_model >= TARGET_F1 else "belum tercapai"),
     ]
 
-    # ---- latih model final dengan seluruh data (asli + sintetis) lalu simpan
-    final = latih(df["butir_kegiatan"], df["label"])
+    # ---- model final: dilatih ulang dengan latih + uji (asli + sintetis), lalu disimpan
+    x_all = list(x_tr) + list(uji["butir_kegiatan"])
+    y_all = list(y_tr) + list(uji["label"])
+    final = latih(x_all, y_all)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"model": final, "labels": LABELS, "jumlah_data": n,
+    joblib.dump({"model": final, "labels": LABELS, "jumlah_data": len(x_all),
                  "f1_macro_evaluasi": float(f1_model)}, a.out)
-    keluaran += ["", f"Model disimpan ke: {a.out}"]
+    keluaran += ["", f"Model final (latih + uji) disimpan ke: {a.out}"]
 
     teks = "\n".join(keluaran)
     print(teks)
