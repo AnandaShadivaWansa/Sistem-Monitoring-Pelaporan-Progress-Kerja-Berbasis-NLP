@@ -22,8 +22,8 @@ Jumlah per label:
 
 ### Catatan
 
-- 220 dari 270 baris uji memiliki teks yang identik dengan baris di `kantor.csv`. Baris tersebut tidak ada di data latih, tetapi sumber datanya sama.
-- Data latih memuat catatan magang yang muncul lebih dari satu kali, sehingga jumlah informasi unik di latih lebih kecil dari 948 baris.
+- Sembilan baris uji memiliki kemiripan kata di atas 80% dengan baris latih, dan labelnya sama dengan baris latih tersebut. Sebagian besar berupa kalimat template, misalnya pemasangan CCTV.
+- Tidak ada teks yang duplikat di dalam data latih.
 - Kelas improvement dan kendala pada data uji berjumlah kecil (30 dan 33 baris), sehingga F1 kedua kelas tersebut memiliki ketidakpastian yang lebih besar.
 
 ### Hasil evaluasi pada data uji

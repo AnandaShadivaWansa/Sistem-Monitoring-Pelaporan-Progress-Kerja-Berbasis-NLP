@@ -12,11 +12,17 @@ from accounts.views import role_required
 from .analisis import analisis_laporan, kelompokkan, perbarui_ringkasan
 from .forms import LaporanMingguanForm
 from .lampiran import simpan_lampiran
+from .logbook import baca_logbook
 from .models import Feedback, ItemKlasifikasi, KegiatanHarian, Laporan
+
+LOGBOOK_MAKS_BYTE = 5 * 1024 * 1024
 
 
 @role_required('personel')
 def buat_laporan(request):
+    if request.method == 'POST' and request.POST.get('aksi') == 'isi_logbook':
+        return isi_dari_logbook(request)
+
     if request.method == 'POST':
         form = LaporanMingguanForm(request.POST, request.FILES, personel=request.user)
         if form.is_valid():
@@ -38,6 +44,36 @@ def buat_laporan(request):
             return redirect('laporan:detail', pk=laporan.pk)
     else:
         form = LaporanMingguanForm(personel=request.user)
+    return render(request, 'laporan/form_laporan.html', {'form': form})
+
+
+def isi_dari_logbook(request):
+    """Membaca logbook DOCX lalu mengisi form per hari sebagai nilai awal.
+
+    Laporan belum disimpan di sini. Personel tetap memeriksa isian
+    lalu menekan Kirim laporan seperti biasa.
+    """
+    berkas = request.FILES.get('logbook')
+    if not berkas:
+        messages.error(request, 'Pilih berkas logbook (.docx) terlebih dahulu.')
+        return redirect('laporan:buat')
+    if not berkas.name.lower().endswith('.docx') or berkas.size > LOGBOOK_MAKS_BYTE:
+        messages.error(request, 'Logbook harus berupa berkas .docx dengan ukuran maksimal 5 MB.')
+        return redirect('laporan:buat')
+
+    try:
+        isi = baca_logbook(berkas)
+    except Exception:
+        messages.error(request, 'Berkas logbook tidak bisa dibaca. Pastikan berkasnya .docx dan tidak rusak.')
+        return redirect('laporan:buat')
+
+    initial = {}
+    for hari, data in isi.items():
+        for bagian, nilai in data.items():
+            initial[f'{hari}_{bagian}'] = nilai
+
+    form = LaporanMingguanForm(initial=initial, personel=request.user)
+    messages.info(request, 'Isian dari logbook sudah dimasukkan. Periksa dulu sebelum mengirim laporan.')
     return render(request, 'laporan/form_laporan.html', {'form': form})
 
 
