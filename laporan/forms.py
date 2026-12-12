@@ -2,6 +2,7 @@ import datetime
 
 from django import forms
 
+from .lampiran import LAMPIRAN_EKSTENSI, LAMPIRAN_MAKS_BYTE, validasi_lampiran
 from .models import Laporan
 
 HARI = [
@@ -17,6 +18,16 @@ class LaporanMingguanForm(forms.Form):
     periode_minggu = forms.DateField(
         label='Minggu (pilih tanggal Senin)',
         widget=forms.DateInput(attrs={'type': 'date'}),
+    )
+    lampiran = forms.FileField(
+        label='Berkas',
+        required=False,
+        widget=forms.FileInput(attrs={'accept': ','.join(LAMPIRAN_EKSTENSI)}),
+        help_text=(
+            'Format '
+            + ', '.join(e[1:].upper() for e in LAMPIRAN_EKSTENSI)
+            + f', maksimal {LAMPIRAN_MAKS_BYTE // (1024 * 1024)} MB.'
+        ),
     )
 
     def __init__(self, *args, personel=None, **kwargs):
@@ -51,6 +62,12 @@ class LaporanMingguanForm(forms.Form):
                 'Laporan untuk minggu ini sudah ada.'
             )
         return tanggal
+
+    def clean_lampiran(self):
+        berkas = self.cleaned_data.get('lampiran')
+        if berkas:
+            validasi_lampiran(berkas)
+        return berkas
 
     def clean(self):
         data = super().clean()

@@ -5,11 +5,12 @@
 {% block head %}
 <style type="text/tailwindcss">
     .form-laporan label { @apply mb-1 block text-sm font-medium text-slate-700; }
-    .form-laporan input:not([type=hidden]):not([type=checkbox]):not([type=radio]),
+    .form-laporan input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]),
     .form-laporan select,
     .form-laporan textarea {
         @apply w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm outline-none transition focus:border-brand-500 focus:bg-white focus:ring-2 focus:ring-brand-500/20;
     }
+    .form-laporan input[type=file] { @apply block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 text-sm text-slate-600; }
     .form-laporan textarea { @apply min-h-[5rem] resize-y; }
     .form-laporan .errorlist { @apply mt-1 space-y-0.5 text-sm text-red-600; }
 </style>
@@ -45,7 +46,7 @@
 {% endblock %}
 
 {% block isi %}
-<form method="post" class="form-laporan mx-auto max-w-4xl space-y-5" id="form-laporan" novalidate>
+<form method="post" enctype="multipart/form-data" class="form-laporan mx-auto max-w-4xl space-y-5" id="form-laporan" novalidate>
     {% csrf_token %}
 
     {% if form.non_field_errors %}
@@ -165,6 +166,18 @@
         {% endfor %}
     </div>
 
+    <!-- Lampiran (opsional) -->
+    <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <h2 class="text-base font-semibold text-slate-800">Lampiran <span class="font-normal text-slate-400">(opsional)</span></h2>
+        <p class="mt-1 text-sm text-slate-500">Misalnya logbook mingguan. Unggah hanya bila diperlukan.</p>
+        <div class="mt-4">
+            {{ form.lampiran.label_tag }}
+            {{ form.lampiran }}
+            <p class="mt-2 text-xs text-slate-500">{{ form.lampiran.help_text }}</p>
+            {{ form.lampiran.errors }}
+        </div>
+    </section>
+
     <!-- Tombol aksi -->
     <div class="sticky bottom-0 -mx-4 border-t border-slate-200 bg-white/95 px-4 py-4 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border">
         <div class="flex items-center justify-end gap-3">
@@ -185,6 +198,7 @@
     <div class="p-6">
         <h2 class="text-lg font-semibold text-navy">Kirim laporan minggu ini?</h2>
         <p class="mt-1 text-sm text-slate-500">Periode: <span id="konfirmasi-periode" class="font-medium text-slate-700">-</span></p>
+        <p class="mt-1 text-sm text-slate-500">Lampiran: <span id="konfirmasi-lampiran" class="font-medium text-slate-700">Tidak ada</span></p>
 
         <ul id="konfirmasi-daftar" class="mt-4 space-y-2 text-sm"></ul>
 
@@ -279,6 +293,10 @@
 
         const periode = form.querySelector('[name="periode_minggu"]');
         document.getElementById('konfirmasi-periode').textContent = formatTanggal(periode ? periode.value : '');
+
+        const berkas = form.querySelector('[name="lampiran"]');
+        document.getElementById('konfirmasi-lampiran').textContent =
+            berkas && berkas.files.length ? berkas.files[0].name : 'Tidak ada';
 
         const daftar = document.getElementById('konfirmasi-daftar');
         daftar.innerHTML = '';
