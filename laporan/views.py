@@ -9,15 +9,16 @@ from django.views.decorators.http import require_POST
 
 from accounts.views import role_required
 
-from .analisis import analisis_laporan, kelompokkan
+from .analisis import analisis_laporan, kelompokkan, perbarui_ringkasan
 from .forms import LaporanMingguanForm
-from .models import Feedback, KegiatanHarian, Laporan
+from .lampiran import simpan_lampiran
+from .models import Feedback, ItemKlasifikasi, KegiatanHarian, Laporan
 
 
 @role_required('personel')
 def buat_laporan(request):
     if request.method == 'POST':
-        form = LaporanMingguanForm(request.POST, personel=request.user)
+        form = LaporanMingguanForm(request.POST, request.FILES, personel=request.user)
         if form.is_valid():
             with transaction.atomic():
                 laporan = Laporan.objects.create(
@@ -28,6 +29,8 @@ def buat_laporan(request):
                     KegiatanHarian(laporan=laporan, **data)
                     for data in form.data_kegiatan()
                 ])
+                if form.cleaned_data.get('lampiran'):
+                    simpan_lampiran(laporan, form.cleaned_data['lampiran'])
             # Analisis dijalankan setelah laporan tersimpan; kegagalan analisis
             # tidak membatalkan laporan (status_analisis menjadi 'gagal').
             analisis_laporan(laporan)
@@ -56,7 +59,30 @@ def detail_laporan(request, pk):
         'kelompok': kelompok,
         'jumlah': jumlah,
         'total': sum(jumlah.values()),
+        'pilihan_kategori': ItemKlasifikasi.KATEGORI,
     })
+
+
+@require_POST
+@role_required('spv')
+def koreksi_kategori(request, pk, item_pk):
+    laporan = get_object_or_404(Laporan, pk=pk)
+    item = get_object_or_404(ItemKlasifikasi, pk=item_pk, hasil__laporan=laporan)
+    kategori = request.POST.get('kategori', '').strip()
+    kategori_valid = {kode for kode, _ in ItemKlasifikasi.KATEGORI}
+
+    if kategori and kategori not in kategori_valid:
+        messages.error(request, 'Kategori tidak dikenal.')
+    else:
+        # Kosong berarti kembali mengikuti kategori dari model.
+        item.kategori_koreksi = kategori
+        item.save(update_fields=['kategori_koreksi'])
+        perbarui_ringkasan(laporan)
+        if kategori:
+            messages.success(request, 'Koreksi kategori tersimpan.')
+        else:
+            messages.success(request, 'Kategori dikembalikan ke hasil model.')
+    return redirect('laporan:detail', pk=laporan.pk)
 
 
 @require_POST
@@ -72,3 +98,13 @@ def tambah_feedback(request, pk):
         Feedback.objects.create(laporan=laporan, penulis=request.user, isi=isi)
         messages.success(request, 'Feedback terkirim.')
     return redirect('laporan:detail', pk=laporan.pk)
+
+
+@role_required('personel')
+def riwayat_laporan(request):
+    laporan_list = Laporan.objects.filter(
+        personel=request.user
+    ).order_by('-periode_minggu')
+    return render(request, 'laporan/riwayat_laporan.html', {
+        'laporan_list': laporan_list,
+    })

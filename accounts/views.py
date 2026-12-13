@@ -5,6 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db.models import Count
 from django.shortcuts import render, redirect
+from django.views.decorators.http import require_POST
 
 from laporan.analisis import kelompokkan
 from laporan.models import Laporan
@@ -44,6 +45,7 @@ def login_view(request):
     return render(request, 'accounts/login.html', {'error': error})
 
 
+@require_POST
 def logout_view(request):
     logout(request)
     return redirect('accounts:login')

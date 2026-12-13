@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="text-xl font-semibold mb-4">Riwayat laporan</h1>
+
+{% if laporan_list %}
+<ul class="space-y-3">
+  {% for laporan in laporan_list %}
+  <li class="bg-white rounded shadow p-4 flex justify-between items-center">
+    <div>
+      <p class="font-medium">Minggu {{ laporan.periode_minggu|date:"d M Y" }}</p>
+      <p class="text-sm text-gray-500">Status analisis: {{ laporan.get_status_analisis_display }}</p>
+    </div>
+    <a href="{% url 'laporan:detail' laporan.pk %}" class="text-blue-600 hover:underline">Lihat detail</a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="text-gray-500">Belum ada laporan.</p>
+{% endif %}
+{% endblock %}

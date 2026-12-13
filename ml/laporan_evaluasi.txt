@@ -1,50 +1,47 @@
-Jumlah baris: 295 (asli=274, sintetis=21)
-Jumlah per label (asli + sintetis):
-  selesai: 133 + 0
-  pending: 98 + 0
-  kendala: 32 + 0
-  improvement: 11 + 21
-PERINGATAN: data ASLI < 25 baris untuk: improvement. Hasil evaluasi kelas ini hanya perkiraan awal.
+Data latih: 948 baris (asli=948, sintetis=0)
+Data uji   : 270 baris asli
+Jumlah per label, latih: selesai=376, pending=415, kendala=81, improvement=76
+Jumlah per label, uji  : selesai=90, pending=117, kendala=33, improvement=30
 
-Metode evaluasi: hold-out per kelompok sumber+minggu, uji HANYA data asli (latih asli=226 + sintetis=21, uji asli=48, seed=0)
-Jumlah data uji per label: selesai=23, pending=13, kendala=10, improvement=2
+Metode evaluasi: latih pada data latih (asli + sintetis), uji pada data uji (asli saja, file terpisah).
+Jumlah data uji per label: selesai=90, pending=117, kendala=33, improvement=30
 
 == MODEL (TF-IDF + Logistic Regression) ==
               precision    recall  f1-score   support
 
-     selesai      0.875     0.913     0.894        23
-     pending      0.706     0.923     0.800        13
-     kendala      1.000     0.500     0.667        10
- improvement      1.000     1.000     1.000         2
+     selesai      0.967     0.967     0.967        90
+     pending      0.966     0.983     0.975       117
+     kendala      0.967     0.879     0.921        33
+ improvement      0.935     0.967     0.951        30
 
-    accuracy                          0.833        48
-   macro avg      0.895     0.834     0.840        48
-weighted avg      0.860     0.833     0.825        48
+    accuracy                          0.963       270
+   macro avg      0.959     0.949     0.953       270
+weighted avg      0.963     0.963     0.963       270
 
 Confusion matrix:
 baris=aktual, kolom=prediksi
                   selesai    pending    kendala  improveme
-selesai                21          2          0          0
-pending                 1         12          0          0
-kendala                 2          3          5          0
-improvement             0          0          0          2
+selesai                87          0          1          2
+pending                 2        115          0          0
+kendala                 1          3         29          0
+improvement             0          1          0         29
 
 == PEMBANDING (aturan kata kunci) ==
               precision    recall  f1-score   support
 
-     selesai      0.708     0.739     0.723        23
-     pending      0.357     0.385     0.370        13
-     kendala      0.143     0.100     0.118        10
- improvement      0.667     1.000     0.800         2
+     selesai      0.548     0.956     0.696        90
+     pending      0.921     0.598     0.725       117
+     kendala      0.828     0.727     0.774        33
+ improvement      0.500     0.133     0.211        30
 
-    accuracy                          0.521        48
-   macro avg      0.469     0.556     0.503        48
-weighted avg      0.494     0.521     0.505        48
+    accuracy                          0.681       270
+   macro avg      0.699     0.604     0.602       270
+weighted avg      0.738     0.681     0.664       270
 
 
-F1 macro model     : 0.840
-F1 macro pembanding: 0.503
-Selisih            : +0.337
+F1 macro model     : 0.953
+F1 macro pembanding: 0.602
+Selisih            : +0.352
 Target F1 >= 0.80: TERCAPAI
 
-Model disimpan ke: ml/model.joblib
+Model final (latih + uji) disimpan ke: ml/model.joblib
