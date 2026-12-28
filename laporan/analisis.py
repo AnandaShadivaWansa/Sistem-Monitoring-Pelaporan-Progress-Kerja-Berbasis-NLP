@@ -90,6 +90,9 @@ def klasifikasi_banyak(daftar_kegiatan):
                 for baris, i in zip(proba, indeks):
                     j = int(baris.argmax())
                     skor = float(baris[j])
+                    # Kendala hanya boleh dari model bila Masalah terisi; jika kosong, pakai aturan.
+                    if kelas[j] == 'kendala' and _kosong(daftar[i].masalah):
+                        continue
                     if kelas[j] in KATEGORI_URUT and skor >= AMBANG_KEYAKINAN:
                         hasil[i] = (kelas[j], round(skor, 2), 'model')
             except Exception:
