@@ -99,6 +99,10 @@ class HasilAnalisis(models.Model):
     ringkasan = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        verbose_name = 'Hasil Analisis'
+        verbose_name_plural = 'Hasil Analisis'
+
     def __str__(self):
         return f'Hasil {self.laporan}'
 
